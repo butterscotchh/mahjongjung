@@ -1,17 +1,41 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { lookupSessionCode } from '../../../server/services/sessionsService.js';
 
 export default function JoinPage() {
+  const navigate = useNavigate();
   const [code, setCode] = useState('');
-  const [message, setMessage] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+    setErrorMsg('');
     const cleaned = code.trim().toUpperCase();
     if (!cleaned) {
-      setMessage('Kode meja wajib diisi.');
+      setErrorMsg('Kode meja wajib diisi.');
       return;
     }
-    setMessage(`Kode "${cleaned}" diterima (validasi ke database akan dihubungkan di Checkpoint 2 & 4).`);
+
+    setSubmitting(true);
+    try {
+      const codeDoc = await lookupSessionCode(cleaned);
+      if (!codeDoc) {
+        setErrorMsg('Kode tidak ditemukan. Periksa kembali kode dari staff.');
+        return;
+      }
+      if (codeDoc.status === 'closed') {
+        setErrorMsg('Kode sesi ini sudah ditutup. Minta kode baru ke staff.');
+        return;
+      }
+      navigate(`/session/${codeDoc.sessionId}`);
+    } catch (error) {
+      setErrorMsg(
+        error instanceof Error ? error.message : 'Gagal memeriksa kode sesi.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -33,22 +57,24 @@ export default function JoinPage() {
             type="text"
             value={code}
             onChange={(event) => setCode(event.target.value.toUpperCase())}
-            placeholder="Contoh: A1B2C3"
+            placeholder="Contoh: MJ4829"
             autoComplete="off"
-            className="w-full border border-gray-400 px-3 py-3 text-lg uppercase tracking-widest focus:border-black focus:outline-none"
+            maxLength={12}
+            className="w-full border border-gray-400 px-3 py-3 font-mono text-xl uppercase tracking-widest focus:border-black focus:outline-none"
           />
         </div>
 
         <button
           type="submit"
-          className="w-full border border-black bg-black px-4 py-3 text-base font-medium text-white hover:bg-gray-800"
+          disabled={submitting}
+          className="w-full border border-black bg-black px-4 py-3 text-base font-medium text-white hover:bg-gray-800 disabled:opacity-50"
         >
-          Lanjut
+          {submitting ? 'Memeriksa...' : 'Lanjut'}
         </button>
 
-        {message && (
-          <p className="border border-gray-300 bg-gray-50 p-3 text-sm text-gray-800">
-            {message}
+        {errorMsg && (
+          <p className="border border-gray-500 bg-gray-100 p-3 text-sm text-black">
+            {errorMsg}
           </p>
         )}
       </form>
