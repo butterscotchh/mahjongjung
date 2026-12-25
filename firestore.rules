@@ -39,9 +39,9 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'abthalakbar@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (isVerifiedUser() && request.auth.token.email == 'abthalakbar@gmail.com')
       );
     }
 
@@ -149,7 +149,7 @@ service cloud.firestore {
     // Admins (trusted RBAC source)
     // ------------------------------------------------------------------
     match /admins/{adminUid} {
-      allow get: if isValidId(adminUid) && (isAdmin() || (isVerifiedUser() && request.auth.uid == adminUid));
+      allow get: if isValidId(adminUid) && (isAdmin() || (isSignedIn() && request.auth.uid == adminUid));
       allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(adminUid) && isValidAdminDoc(incoming()) && incoming().createdAt == request.time;
       allow update: if isAdmin() && isValidId(adminUid) && isValidAdminDoc(incoming()) &&

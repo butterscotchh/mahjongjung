@@ -1,11 +1,39 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { auth, db, googleProvider } from '../../../server/firebase.js';
+import { auth, db } from '../../../server/firebase.js';
 import { OperationType, handleFirestoreError } from '../../../server/firestoreErrors.js';
 import { BOOTSTRAPPED_ADMIN_EMAIL } from '../utils/constants.js';
 
 const AuthContext = createContext(null);
+
+function formatAuthError(error) {
+  const code = error?.code || '';
+  if (code === 'auth/operation-not-allowed') {
+    return 'Login Email/Password belum diaktifkan di Firebase Console (Authentication → Sign-in method → Email/Password).';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Email atau password salah.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Format email tidak valid.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Terlalu banyak percobaan login. Coba beberapa saat lagi.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'Email ini sudah terdaftar.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Password terlalu lemah (minimal 6 karakter).';
+  }
+  return error instanceof Error ? error.message : 'Terjadi kesalahan autentikasi.';
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -24,24 +52,26 @@ export function AuthProvider({ children }) {
         return;
       }
 
-      const isBootstrapped =
+      const isBootstrappedVerified =
         currentUser.emailVerified === true &&
         currentUser.email === BOOTSTRAPPED_ADMIN_EMAIL;
 
-      if (isBootstrapped) {
+      if (isBootstrappedVerified) {
         setIsAdmin(true);
         setAuthReady(true);
         return;
       }
 
       try {
-        const adminPath = `admins/${currentUser.uid}`;
         const snap = await getDoc(doc(db, 'admins', currentUser.uid));
         setIsAdmin(snap.exists());
         if (!snap.exists()) {
-          setAuthError('Akun ini tidak terdaftar sebagai admin.');
+          if (currentUser.email === BOOTSTRAPPED_ADMIN_EMAIL && !currentUser.emailVerified) {
+            setAuthError('Email admin utama belum diverifikasi. Verifikasi email atau tambahkan UID ke koleksi admins.');
+          } else {
+            setAuthError('Akun ini tidak terdaftar sebagai admin.');
+          }
         }
-        void adminPath;
       } catch (error) {
         setIsAdmin(false);
         try {
@@ -57,12 +87,23 @@ export function AuthProvider({ children }) {
     return unsubscribe;
   }, []);
 
-  async function loginWithGoogle() {
+  async function loginWithEmail(email, password) {
     setAuthError('');
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithEmailAndPassword(auth, String(email || '').trim(), password);
     } catch (error) {
-      setAuthError(error instanceof Error ? error.message : 'Login gagal.');
+      setAuthError(formatAuthError(error));
+    }
+  }
+
+  async function sendVerification() {
+    if (!auth.currentUser) return false;
+    try {
+      await sendEmailVerification(auth.currentUser);
+      return true;
+    } catch (error) {
+      setAuthError(formatAuthError(error));
+      return false;
     }
   }
 
@@ -71,7 +112,7 @@ export function AuthProvider({ children }) {
     try {
       await signOut(auth);
     } catch (error) {
-      setAuthError(error instanceof Error ? error.message : 'Logout gagal.');
+      setAuthError(formatAuthError(error));
     }
   }
 
@@ -80,8 +121,10 @@ export function AuthProvider({ children }) {
     isAdmin,
     authReady,
     authError,
-    loginWithGoogle,
+    loginWithEmail,
+    sendVerification,
     logout,
+    formatAuthError,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
