@@ -1,5 +1,15 @@
 node_modules
 dist
-.env
-.env.local
 .DS_Store
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Firebase config & sensitive credentials
+firebase-applet-config.json
+*firebase-adminsdk*.json
+*serviceAccount*.json
+*.pem
+*.key

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { fetchSession } from '../../../server/services/sessionsService.js';
 import SessionSetup from '../components/session/SessionSetup.jsx';
+import ScoreBoard from '../components/session/ScoreBoard.jsx';
 
 export default function SessionPage() {
   const { sessionId } = useParams();
@@ -25,6 +26,10 @@ export default function SessionPage() {
   useEffect(() => {
     loadSession();
   }, [loadSession]);
+
+  function handleSessionSync(patch) {
+    setSession((prev) => (prev ? { ...prev, ...patch } : prev));
+  }
 
   if (loading) {
     return (
@@ -84,28 +89,5 @@ export default function SessionPage() {
     return <SessionSetup session={session} onStarted={loadSession} />;
   }
 
-  return (
-    <section className="space-y-6">
-      <div className="space-y-1 border border-gray-300 p-4">
-        <p className="text-xs text-gray-600">Sesi Aktif · {session.ruleSet}</p>
-        <h1 className="text-2xl font-bold">{session.tableName}</h1>
-        <p className="font-mono text-sm text-gray-700">
-          Kode: {session.code} · Ronde: {session.roundCount}
-        </p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        {(session.playerNames || []).map((name, idx) => (
-          <div key={`${name}-${idx}`} className="border border-gray-300 p-4 text-center">
-            <p className="text-sm font-medium">{name}</p>
-            <p className="text-3xl font-bold">{session.scores?.[idx] ?? 0}</p>
-          </div>
-        ))}
-      </div>
-
-      <p className="border border-gray-300 bg-gray-50 p-3 text-sm text-gray-700">
-        4 pemain sudah terdaftar. Papan skor pencatat ronde (Zimo / Ron / Seri, Undo, dan riwayat) akan ditambahkan di Checkpoint 5.
-      </p>
-    </section>
-  );
+  return <ScoreBoard session={session} onSessionSync={handleSessionSync} />;
 }
