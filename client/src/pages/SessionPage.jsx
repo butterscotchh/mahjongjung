@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { fetchSession } from '../../../server/services/sessionsService.js';
+import { XP_RULES } from '../utils/constants.js';
+import { formatSignedPoints } from '../utils/scoring.js';
 import SessionSetup from '../components/session/SessionSetup.jsx';
 import ScoreBoard from '../components/session/ScoreBoard.jsx';
 
 export default function SessionPage() {
   const { sessionId } = useParams();
   const [session, setSession] = useState(null);
+  const [closedSummary, setClosedSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -29,6 +32,13 @@ export default function SessionPage() {
 
   function handleSessionSync(patch) {
     setSession((prev) => (prev ? { ...prev, ...patch } : prev));
+  }
+
+  function handleSessionClosed(result) {
+    setClosedSummary(result);
+    setSession((prev) =>
+      prev ? { ...prev, status: 'closed', roundCount: result.roundCount } : prev
+    );
   }
 
   if (loading) {
@@ -65,20 +75,48 @@ export default function SessionPage() {
   }
 
   if (session.status === 'closed') {
+    const names = Array.isArray(session.playerNames) ? session.playerNames : [];
+    const scores = Array.isArray(session.scores) ? session.scores : [0, 0, 0, 0];
+    const roundsPlayed = closedSummary?.roundCount ?? (Number(session.roundCount) || 0);
+    const earnedXp =
+      closedSummary?.xpEarned ??
+      XP_RULES.SESSION_COMPLETED + roundsPlayed * XP_RULES.PER_ROUND;
+
     return (
-      <section className="space-y-4 border border-gray-300 p-4">
+      <section className="space-y-5 border border-gray-300 p-4">
         <div className="space-y-1">
-          <h1 className="text-xl font-bold">Sesi Sudah Ditutup</h1>
-          <p className="text-sm text-gray-600">
-            {session.tableName} (Kode: {session.code}) sudah selesai dimainkan.
+          <p className="text-xs text-gray-600">Sesi Selesai · {session.ruleSet || '-'}</p>
+          <h1 className="text-2xl font-bold">{session.tableName}</h1>
+          <p className="font-mono text-sm text-gray-700">
+            Kode: {session.code} · Total Ronde: {roundsPlayed}
           </p>
         </div>
+
+        {names.length > 0 && (
+          <div className="grid grid-cols-2 gap-3">
+            {names.map((name, idx) => (
+              <div key={`${name}-${idx}`} className="border border-gray-300 p-3 text-center">
+                <p className="text-sm font-medium">{name}</p>
+                <p className="font-mono text-2xl font-bold">
+                  {formatSignedPoints(scores[idx] ?? 0)}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <p className="border border-gray-300 bg-gray-50 p-3 text-sm">
+          {closedSummary
+            ? `Sesi selesai dan langsung masuk leaderboard. Setiap pemain mendapat +${earnedXp} XP (+${XP_RULES.SESSION_COMPLETED} XP sesi + ${roundsPlayed * XP_RULES.PER_ROUND} XP dari ${roundsPlayed} ronde).`
+            : 'Sesi ini sudah selesai dimainkan dan tidak dapat diubah lagi.'}
+        </p>
+
         <div className="flex flex-wrap gap-2">
-          <Link to="/" className="border border-black bg-black px-4 py-2 text-sm text-white">
-            Masukkan Kode Baru
-          </Link>
-          <Link to="/leaderboard" className="border border-gray-400 px-4 py-2 text-sm">
+          <Link to="/leaderboard" className="border border-black bg-black px-4 py-2 text-sm font-medium text-white">
             Lihat Leaderboard
+          </Link>
+          <Link to="/" className="border border-gray-400 px-4 py-2 text-sm">
+            Masukkan Kode Baru
           </Link>
         </div>
       </section>
@@ -89,5 +127,11 @@ export default function SessionPage() {
     return <SessionSetup session={session} onStarted={loadSession} />;
   }
 
-  return <ScoreBoard session={session} onSessionSync={handleSessionSync} />;
+  return (
+    <ScoreBoard
+      session={session}
+      onSessionSync={handleSessionSync}
+      onSessionClosed={handleSessionClosed}
+    />
+  );
 }
