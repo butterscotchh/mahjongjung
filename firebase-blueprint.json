@@ -1,0 +1,325 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Trusted administrator account allowed to manage tables, session codes, and remove players.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120,
+          "description": "Verified administrator email address."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Administrator display name."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin record was created."
+        }
+      },
+      "required": ["email", "createdAt"]
+    },
+    "Table": {
+      "title": "Table",
+      "description": "A mahjong table managed by the venue admin.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Human-readable table label, e.g. Meja 1."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["idle", "active"],
+          "description": "Current occupancy state of the table."
+        },
+        "activeCode": {
+          "type": "string",
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]*$",
+          "description": "Active session code assigned to this table, empty when idle."
+        },
+        "activeSessionId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Firestore document ID of the active session, empty when idle."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the table was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the table was last updated."
+        }
+      },
+      "required": ["name", "status", "activeCode", "activeSessionId", "createdAt", "updatedAt"]
+    },
+    "SessionCode": {
+      "title": "SessionCode",
+      "description": "Lookup index mapping a unique session code from the universal QR flow to its table and session.",
+      "type": "object",
+      "properties": {
+        "tableId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Referenced table document ID."
+        },
+        "tableName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Snapshot of the table name."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Referenced session document ID."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "active", "closed"],
+          "description": "Lifecycle status of the session code."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the code was generated."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the code status changed."
+        }
+      },
+      "required": ["tableId", "tableName", "sessionId", "status", "createdAt", "updatedAt"]
+    },
+    "Session": {
+      "title": "Session",
+      "description": "A single mahjong scoring session played at a table.",
+      "type": "object",
+      "properties": {
+        "tableId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tableName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "ruleSet": {
+          "type": "string",
+          "enum": ["", "HK", "MCR"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "active", "closed"]
+        },
+        "playerIds": {
+          "type": "array",
+          "description": "Up to 4 normalized player IDs seated at this table."
+        },
+        "playerNames": {
+          "type": "array",
+          "description": "Up to 4 display names matching playerIds order."
+        },
+        "scores": {
+          "type": "array",
+          "description": "Running point totals for the 4 seats."
+        },
+        "roundCount": {
+          "type": "integer",
+          "description": "Total completed rounds recorded in this session."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "closedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["tableId", "tableName", "code", "ruleSet", "status", "playerIds", "playerNames", "scores", "roundCount", "createdAt", "updatedAt"]
+    },
+    "Round": {
+      "title": "Round",
+      "description": "A single scored hand within a session.",
+      "type": "object",
+      "properties": {
+        "roundNumber": {
+          "type": "integer",
+          "description": "Sequential hand number starting from 1."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["zimo", "ron", "draw"]
+        },
+        "winnerIndex": {
+          "type": "integer",
+          "description": "Seat index 0-3 of winner, or -1 for draw."
+        },
+        "discarderIndex": {
+          "type": "integer",
+          "description": "Seat index 0-3 of discarder for ron, or -1 otherwise."
+        },
+        "fan": {
+          "type": "integer",
+          "description": "Fan value recorded for this hand."
+        },
+        "deltas": {
+          "type": "array",
+          "description": "Four integer point deltas summing to zero."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["roundNumber", "type", "winnerIndex", "discarderIndex", "fan", "deltas", "createdAt"]
+    },
+    "PlayerPrivate": {
+      "title": "PlayerPrivate",
+      "description": "Private player profile holding raw phone or email identifier (Admin list only; never publicly listed).",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "contactType": {
+          "type": "string",
+          "enum": ["phone", "email"]
+        },
+        "contactValue": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "maskedContact": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "xp": {
+          "type": "integer",
+          "description": "System-derived XP: totalSessions * 10 + totalRounds."
+        },
+        "totalSessions": {
+          "type": "integer"
+        },
+        "totalRounds": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["displayName", "contactType", "contactValue", "maskedContact", "xp", "totalSessions", "totalRounds", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public leaderboard projection containing masked contact info only (no raw PII).",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "contactType": {
+          "type": "string",
+          "enum": ["phone", "email"]
+        },
+        "maskedContact": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "xp": {
+          "type": "integer",
+          "description": "System-derived XP: totalSessions * 10 + totalRounds."
+        },
+        "totalSessions": {
+          "type": "integer"
+        },
+        "totalRounds": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["displayName", "contactType", "maskedContact", "xp", "totalSessions", "totalRounds", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Trusted administrator documents keyed by Firebase Auth UID."
+    },
+    "/tables/{tableId}": {
+      "schema": { "$ref": "#/entities/Table" },
+      "description": "Mahjong tables managed by admin."
+    },
+    "/sessionCodes/{code}": {
+      "schema": { "$ref": "#/entities/SessionCode" },
+      "description": "Direct code-to-table lookup for the universal QR check-in flow."
+    },
+    "/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/Session" },
+      "description": "Active and completed mahjong sessions."
+    },
+    "/sessions/{sessionId}/rounds/{roundId}": {
+      "schema": { "$ref": "#/entities/Round" },
+      "description": "Sequential hand history for each session."
+    },
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerPrivate" },
+      "description": "Private player records containing raw phone or email identifiers."
+    },
+    "/leaderboard/{playerId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public leaderboard entries containing only masked contact information."
+    }
+  }
+}

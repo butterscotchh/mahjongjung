@@ -1,0 +1,19 @@
+{
+  "xpRules": {
+    "sessionCompletedXp": 10,
+    "perRoundXp": 1,
+    "winnerBonusXp": 0,
+    "immutable": true
+  },
+  "limits": {
+    "tableNameMax": 50,
+    "sessionCodeMin": 4,
+    "sessionCodeMax": 12,
+    "playerNameMax": 50,
+    "contactValueMin": 3,
+    "contactValueMax": 120,
+    "maskedContactMax": 64,
+    "maxPlayersPerTable": 4
+  },
+  "supportedRules": ["HK", "MCR"]
+}

@@ -1,0 +1,38 @@
+{
+  "tables": [
+    {
+      "id": "meja-1",
+      "name": "Meja 1",
+      "status": "idle",
+      "activeCode": "",
+      "activeSessionId": ""
+    },
+    {
+      "id": "meja-2",
+      "name": "Meja 2",
+      "status": "active",
+      "activeCode": "MJ4829",
+      "activeSessionId": "sess-demo-001"
+    }
+  ],
+  "leaderboardSample": [
+    {
+      "id": "p_628123456789",
+      "displayName": "Budi",
+      "contactType": "phone",
+      "maskedContact": "0812****89",
+      "totalSessions": 3,
+      "totalRounds": 24,
+      "xp": 54
+    },
+    {
+      "id": "e_demo0001",
+      "displayName": "Siti",
+      "contactType": "email",
+      "maskedContact": "si**@gmail.com",
+      "totalSessions": 2,
+      "totalRounds": 15,
+      "xp": 35
+    }
+  ]
+}

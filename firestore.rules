@@ -1,0 +1,316 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Reusable Primitives
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 12 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'abthalakbar@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints
+    // ------------------------------------------------------------------
+    function isValidAdminDoc(data) {
+      return data.keys().hasAll(['email', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'displayName', 'createdAt']) &&
+        isValidString(data.email, 3, 120) &&
+        (!('displayName' in data) || isValidString(data.displayName, 1, 60)) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTable(data) {
+      return data.keys().hasAll(['name', 'status', 'activeCode', 'activeSessionId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'status', 'activeCode', 'activeSessionId', 'createdAt', 'updatedAt']) &&
+        isValidString(data.name, 1, 50) &&
+        data.status in ['idle', 'active'] &&
+        data.activeCode is string && data.activeCode.size() <= 12 && data.activeCode.matches('^[A-Z0-9]*$') &&
+        data.activeSessionId is string && data.activeSessionId.size() <= 128 && data.activeSessionId.matches('^[a-zA-Z0-9_\\-]*$') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSessionCode(data) {
+      return data.keys().hasAll(['tableId', 'tableName', 'sessionId', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['tableId', 'tableName', 'sessionId', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.tableId) &&
+        isValidString(data.tableName, 1, 50) &&
+        isValidId(data.sessionId) &&
+        data.status in ['waiting', 'active', 'closed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStringListMax4(arr) {
+      return arr is list && arr.size() <= 4 && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 128));
+    }
+
+    function isValidScoresList4(arr) {
+      return arr is list && arr.size() == 4 && arr[0] is int && arr[1] is int && arr[2] is int && arr[3] is int;
+    }
+
+    function isValidSession(data) {
+      return data.keys().hasAll(['tableId', 'tableName', 'code', 'ruleSet', 'status', 'playerIds', 'playerNames', 'scores', 'roundCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['tableId', 'tableName', 'code', 'ruleSet', 'status', 'playerIds', 'playerNames', 'scores', 'roundCount', 'createdAt', 'updatedAt', 'closedAt']) &&
+        isValidId(data.tableId) &&
+        isValidString(data.tableName, 1, 50) &&
+        isValidCode(data.code) &&
+        data.ruleSet in ['', 'HK', 'MCR'] &&
+        data.status in ['waiting', 'active', 'closed'] &&
+        isValidStringListMax4(data.playerIds) &&
+        isValidStringListMax4(data.playerNames) &&
+        isValidScoresList4(data.scores) &&
+        data.roundCount is int && data.roundCount >= 0 && data.roundCount <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('closedAt' in data) || data.closedAt is timestamp);
+    }
+
+    function isValidRound(data) {
+      return data.keys().hasAll(['roundNumber', 'type', 'winnerIndex', 'discarderIndex', 'fan', 'deltas', 'createdAt']) &&
+        data.keys().hasOnly(['roundNumber', 'type', 'winnerIndex', 'discarderIndex', 'fan', 'deltas', 'createdAt']) &&
+        data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 1000 &&
+        data.type in ['zimo', 'ron', 'draw'] &&
+        data.winnerIndex is int && data.winnerIndex >= -1 && data.winnerIndex <= 3 &&
+        data.discarderIndex is int && data.discarderIndex >= -1 && data.discarderIndex <= 3 &&
+        data.fan is int && data.fan >= 0 && data.fan <= 120 &&
+        isValidScoresList4(data.deltas) &&
+        (data.deltas[0] + data.deltas[1] + data.deltas[2] + data.deltas[3] == 0) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidXpTotals(data) {
+      return data.totalSessions is int && data.totalSessions >= 0 && data.totalSessions <= 100000 &&
+        data.totalRounds is int && data.totalRounds >= 0 && data.totalRounds <= 1000000 &&
+        data.xp is int && data.xp == (data.totalSessions * 10 + data.totalRounds);
+    }
+
+    function isValidPlayerPrivate(data) {
+      return data.keys().hasAll(['displayName', 'contactType', 'contactValue', 'maskedContact', 'xp', 'totalSessions', 'totalRounds', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['displayName', 'contactType', 'contactValue', 'maskedContact', 'xp', 'totalSessions', 'totalRounds', 'createdAt', 'updatedAt']) &&
+        isValidString(data.displayName, 1, 50) &&
+        data.contactType in ['phone', 'email'] &&
+        isValidString(data.contactValue, 3, 120) &&
+        isValidString(data.maskedContact, 1, 64) &&
+        isValidXpTotals(data) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll(['displayName', 'contactType', 'maskedContact', 'xp', 'totalSessions', 'totalRounds', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['displayName', 'contactType', 'maskedContact', 'xp', 'totalSessions', 'totalRounds', 'createdAt', 'updatedAt']) &&
+        isValidString(data.displayName, 1, 50) &&
+        data.contactType in ['phone', 'email'] &&
+        isValidString(data.maskedContact, 1, 64) &&
+        isValidXpTotals(data) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Admins (trusted RBAC source)
+    // ------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isAdmin() || (isVerifiedUser() && request.auth.uid == adminUid));
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminUid) && isValidAdminDoc(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(adminUid) && isValidAdminDoc(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName']);
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // ------------------------------------------------------------------
+    // Tables (Admin only)
+    // ------------------------------------------------------------------
+    match /tables/{tableId} {
+      allow get: if isValidId(tableId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(tableId) && isValidTable(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(tableId) && isValidTable(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'status', 'activeCode', 'activeSessionId', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(tableId);
+    }
+
+    // ------------------------------------------------------------------
+    // Session Codes (Universal QR lookup by exact code only)
+    // ------------------------------------------------------------------
+    match /sessionCodes/{code} {
+      allow get: if isValidCode(code);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidCode(code) && isValidSessionCode(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/tables/$(incoming().tableId));
+      allow update: if isValidCode(code) && isValidSessionCode(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().tableId == existing().tableId &&
+        incoming().tableName == existing().tableName &&
+        incoming().sessionId == existing().sessionId &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().status != 'closed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            (
+              (existing().status == 'waiting' && incoming().status == 'active') ||
+              (existing().status == 'active' && incoming().status == 'closed')
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidCode(code);
+    }
+
+    // ------------------------------------------------------------------
+    // Sessions & Rounds Subcollection
+    // ------------------------------------------------------------------
+    match /sessions/{sessionId} {
+      allow get: if isValidId(sessionId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(sessionId) && isValidSession(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/tables/$(incoming().tableId));
+      allow update: if isValidId(sessionId) && isValidSession(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().tableId == existing().tableId &&
+        incoming().tableName == existing().tableName &&
+        incoming().code == existing().code &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().status == 'waiting' &&
+            incoming().status == 'active' &&
+            incoming().ruleSet in ['HK', 'MCR'] &&
+            incoming().playerIds.size() == 4 &&
+            incoming().playerNames.size() == 4 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['ruleSet', 'status', 'playerIds', 'playerNames', 'scores', 'roundCount', 'updatedAt'])
+          ) ||
+          (
+            existing().status == 'active' &&
+            incoming().status == 'active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['scores', 'roundCount', 'updatedAt'])
+          ) ||
+          (
+            existing().status == 'active' &&
+            incoming().status == 'closed' &&
+            incoming().closedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'closedAt', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(sessionId);
+
+      match /rounds/{roundId} {
+        function parentSession() {
+          return get(/databases/$(database)/documents/sessions/$(sessionId)).data;
+        }
+
+        allow get: if isValidId(sessionId) && isValidId(roundId);
+        allow list: if isValidId(sessionId) && exists(/databases/$(database)/documents/sessions/$(sessionId));
+        allow create: if isValidId(sessionId) && isValidId(roundId) && isValidRound(incoming()) &&
+          incoming().createdAt == request.time &&
+          (isAdmin() || parentSession().status == 'active');
+        allow update: if isAdmin() && isValidId(sessionId) && isValidId(roundId) && isValidRound(incoming()) &&
+          incoming().createdAt == existing().createdAt;
+        allow delete: if isValidId(sessionId) && isValidId(roundId) &&
+          (isAdmin() || parentSession().status == 'active');
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Players Private (PII strictly isolated: Admin-only read/list/delete)
+    // ------------------------------------------------------------------
+    match /players/{playerId} {
+      allow get: if isValidId(playerId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(playerId) && isValidPlayerPrivate(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || (incoming().totalSessions <= 1 && incoming().totalRounds <= 500));
+      allow update: if isValidId(playerId) && isValidPlayerPrivate(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().contactType == existing().contactType &&
+        incoming().contactValue == existing().contactValue &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().totalSessions >= existing().totalSessions &&
+            incoming().totalRounds >= existing().totalRounds &&
+            incoming().totalSessions <= existing().totalSessions + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'maskedContact', 'xp', 'totalSessions', 'totalRounds', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(playerId);
+    }
+
+    // ------------------------------------------------------------------
+    // Public Leaderboard (Masked PII only; supports auto-fill by exact ID)
+    // ------------------------------------------------------------------
+    match /leaderboard/{playerId} {
+      allow get: if isValidId(playerId);
+      allow list: if resource.data.xp >= 0;
+      allow create: if isValidId(playerId) && isValidLeaderboardEntry(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || (incoming().totalSessions <= 1 && incoming().totalRounds <= 500));
+      allow update: if isValidId(playerId) && isValidLeaderboardEntry(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().contactType == existing().contactType &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().totalSessions >= existing().totalSessions &&
+            incoming().totalRounds >= existing().totalRounds &&
+            incoming().totalSessions <= existing().totalSessions + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'maskedContact', 'xp', 'totalSessions', 'totalRounds', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(playerId);
+    }
+  }
+}
